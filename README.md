@@ -150,6 +150,4 @@ Configurable in `application.properties` or via Docker env vars:
 
 ---
 
-## 📝 Resume Line
 
-> Built a Java Spring Boot log monitoring and alert system that collects logs via REST API, detects error rate spikes with configurable thresholds, fires automated alerts, and displays service health on a real-time dashboard — demonstrating **observability**, **reliability engineering**, and **full software lifecycle** ownership.
