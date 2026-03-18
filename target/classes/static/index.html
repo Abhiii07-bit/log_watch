@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>LogWatch — Real-time Log Monitor</title>
+  <meta name="description" content="LogWatch is a real-time log monitoring and alert system that tracks application errors and sends alerts when thresholds are exceeded."/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg-primary:    #0a0d14;
+      --bg-secondary:  #0e1220;
+      --bg-card:       #121829;
+      --bg-card-hover: #16203a;
+      --border:        #1e2d4a;
+      --border-light:  #253659;
+      --accent-blue:   #3d8ef8;
+      --accent-teal:   #00d4aa;
+      --accent-purple: #8c5cf6;
+      --accent-orange: #f59e0b;
+      --color-error:   #ef4444;
+      --color-warn:    #f59e0b;
+      --color-info:    #3d8ef8;
+      --color-debug:   #6b7280;
+      --color-success: #10b981;
+      --text-primary:  #e8eaf6;
+      --text-second:   #8892b0;
+      --text-muted:    #4a5568;
+      --glow-blue:     0 0 20px rgba(61,142,248,0.25);
+      --glow-red:      0 0 20px rgba(239,68,68,0.35);
+      --glow-teal:     0 0 20px rgba(0,212,170,0.25);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Animated background grid ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(61,142,248,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(61,142,248,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .app { position: relative; z-index: 1; }
+
+    /* ══════════════════════════════════════
+       HEADER
+       ══════════════════════════════════════ */
+    header {
+      background: linear-gradient(180deg, #0d1528 0%, transparent 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 0 32px;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky; top: 0; z-index: 100;
+      backdrop-filter: blur(12px);
+    }
+
+    .logo {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .logo-icon {
+      width: 38px; height: 38px;
+      background: linear-gradient(135deg, #3d8ef8, #00d4aa);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+      box-shadow: var(--glow-teal);
+    }
+    .logo-text { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
+    .logo-text span { color: var(--accent-teal); }
+
+    .header-right {
+      display: flex; align-items: center; gap: 20px;
+    }
+    .live-badge {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 12px; font-weight: 600; color: var(--color-success);
+      background: rgba(16,185,129,0.1);
+      border: 1px solid rgba(16,185,129,0.3);
+      border-radius: 20px;
+      padding: 5px 12px;
+    }
+    .live-dot {
+      width: 8px; height: 8px;
+      background: var(--color-success);
+      border-radius: 50%;
+      animation: pulse 1.4s ease infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.8); }
+    }
+
+    .clock {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px; color: var(--text-second);
+    }
+
+    /* ══════════════════════════════════════
+       ALERT BANNER
+       ══════════════════════════════════════ */
+    #alert-banner {
+      display: none;
+      background: linear-gradient(90deg, rgba(239,68,68,0.15), rgba(239,68,68,0.05));
+      border-bottom: 1px solid rgba(239,68,68,0.4);
+      padding: 12px 32px;
+      animation: slideDown 0.3s ease;
+    }
+    #alert-banner.visible { display: flex; align-items: center; gap: 12px; }
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .alert-icon { font-size: 18px; animation: shake 0.5s ease infinite; }
+    @keyframes shake {
+      0%, 100% { transform: rotate(0deg); }
+      25% { transform: rotate(-10deg); }
+      75% { transform: rotate(10deg); }
+    }
+    .alert-text { font-size: 13px; font-weight: 600; color: #fca5a5; flex: 1; }
+    .alert-dismiss {
+      background: none; border: 1px solid rgba(239,68,68,0.4);
+      border-radius: 6px; color: #fca5a5; padding: 4px 12px;
+      font-size: 12px; cursor: pointer; transition: all 0.2s;
+    }
+    .alert-dismiss:hover { background: rgba(239,68,68,0.2); }
+
+    /* ══════════════════════════════════════
+       MAIN LAYOUT
+       ══════════════════════════════════════ */
+    main {
+      padding: 28px 32px;
+      max-width: 1600px;
+      margin: 0 auto;
+    }
+
+    .section-title {
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 1.5px; text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+
+    /* ══════════════════════════════════════
+       STATS CARDS GRID
+       ══════════════════════════════════════ */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 24px;
+      transition: all 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--card-accent, var(--accent-blue));
+    }
+    .stat-card:hover {
+      border-color: var(--border-light);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    .stat-card.error { --card-accent: var(--color-error); }
+    .stat-card.warn  { --card-accent: var(--color-warn); }
+    .stat-card.info  { --card-accent: var(--accent-blue); }
+    .stat-card.teal  { --card-accent: var(--accent-teal); }
+    .stat-card.purple{ --card-accent: var(--accent-purple); }
+
+    .stat-label {
+      font-size: 11px; font-weight: 600;
+      letter-spacing: 0.8px; text-transform: uppercase;
+      color: var(--text-second);
+      margin-bottom: 10px;
+    }
+    .stat-value {
+      font-size: 36px; font-weight: 800;
+      letter-spacing: -1px;
+      color: var(--text-primary);
+      line-height: 1;
+    }
+    .stat-sub {
+      font-size: 12px; color: var(--text-muted);
+      margin-top: 6px;
+    }
+    .stat-icon {
+      position: absolute; right: 20px; top: 50%;
+      transform: translateY(-50%);
+      font-size: 28px; opacity: 0.12;
+    }
+
+    /* ══════════════════════════════════════
+       TWO-COLUMN LAYOUT
+       ══════════════════════════════════════ */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 20px;
+      margin-bottom: 28px;
+    }
+    @media (max-width: 1100px) {
+      .two-col { grid-template-columns: 1fr; }
+    }
+
+    /* ══════════════════════════════════════
+       PANELS / CARDS
+       ══════════════════════════════════════ */
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .panel-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .panel-title {
+      font-size: 14px; font-weight: 700; color: var(--text-primary);
+    }
+    .panel-badge {
+      font-size: 11px; font-weight: 600;
+      padding: 3px 10px; border-radius: 20px;
+    }
+    .badge-blue   { background: rgba(61,142,248,0.15); color: var(--accent-blue); }
+    .badge-red    { background: rgba(239,68,68,0.15);  color: var(--color-error); }
+    .badge-green  { background: rgba(16,185,129,0.15); color: var(--color-success); }
+
+    /* ══════════════════════════════════════
+       LOG TABLE
+       ══════════════════════════════════════ */
+    .log-controls {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    }
+    .filter-select, .filter-input {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text-primary);
+      font-family: 'Inter', sans-serif;
+      font-size: 12px;
+      padding: 7px 12px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .filter-select:focus, .filter-input:focus {
+      border-color: var(--accent-blue);
+    }
+    .filter-input { flex: 1; min-width: 160px; }
+
+    .log-table-wrap {
+      overflow: hidden;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    .log-table-wrap::-webkit-scrollbar { width: 6px; }
+    .log-table-wrap::-webkit-scrollbar-thumb {
+      background: var(--border-light); border-radius: 3px;
+    }
+
+    table { width: 100%; border-collapse: collapse; }
+    thead th {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.8px;
+      text-transform: uppercase; color: var(--text-muted);
+      padding: 10px 14px; text-align: left;
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 5;
+    }
+    tbody tr {
+      border-bottom: 1px solid var(--border);
+      transition: background 0.15s;
+      animation: fadeInRow 0.3s ease;
+    }
+    @keyframes fadeInRow {
+      from { opacity: 0; transform: translateX(-8px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    tbody tr:hover { background: var(--bg-card-hover); }
+    tbody tr.row-ERROR { border-left: 3px solid var(--color-error); }
+    tbody tr.row-WARN  { border-left: 3px solid var(--color-warn); }
+    tbody tr.row-INFO  { border-left: 3px solid var(--color-info); }
+    tbody tr.row-DEBUG { border-left: 3px solid var(--color-debug); }
+
+    td {
+      padding: 10px 14px;
+      font-size: 12px;
+      color: var(--text-second);
+      vertical-align: middle;
+    }
+    td.td-mono { font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+    td.td-message { color: var(--text-primary); max-width: 300px; }
+    td.td-message span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .level-badge {
+      display: inline-block;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+      padding: 2px 8px; border-radius: 4px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .level-ERROR { background: rgba(239,68,68,0.2);  color: #f87171; }
+    .level-WARN  { background: rgba(245,158,11,0.2); color: #fbbf24; }
+    .level-INFO  { background: rgba(61,142,248,0.2); color: #60a5fa; }
+    .level-DEBUG { background: rgba(107,114,128,0.2);color: #9ca3af; }
+
+    /* ══════════════════════════════════════
+       SERVICE HEALTH PANEL
+       ══════════════════════════════════════ */
+    .service-list { padding: 8px 0; }
+    .service-item {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      transition: background 0.15s;
+    }
+    .service-item:last-child { border-bottom: none; }
+    .service-item:hover { background: var(--bg-card-hover); }
+    .service-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .service-name {
+      font-size: 13px; font-weight: 600; color: var(--text-primary);
+    }
+    .status-pill {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+      padding: 2px 9px; border-radius: 20px;
+    }
+    .status-HEALTHY  { background: rgba(16,185,129,0.15); color: #34d399; }
+    .status-DEGRADED { background: rgba(245,158,11,0.15);  color: #fbbf24; }
+    .status-CRITICAL { background: rgba(239,68,68,0.15);   color: #f87171; }
+
+    .progress-bar-wrap {
+      height: 5px; background: var(--bg-secondary);
+      border-radius: 3px; overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%; border-radius: 3px;
+      transition: width 0.6s ease;
+      background: var(--bar-color, var(--accent-blue));
+    }
+    .service-stats {
+      display: flex; justify-content: space-between;
+      margin-top: 5px;
+      font-size: 10px; color: var(--text-muted);
+    }
+
+    /* ══════════════════════════════════════
+       ALERT HISTORY PANEL
+       ══════════════════════════════════════ */
+    .alert-list { max-height: 260px; overflow-y: auto; }
+    .alert-list::-webkit-scrollbar { width: 4px; }
+    .alert-list::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 2px; }
+
+    .alert-item {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      border-left: 3px solid var(--color-error);
+      animation: fadeInRow 0.3s ease;
+    }
+    .alert-service {
+      font-size: 12px; font-weight: 700; color: #f87171; margin-bottom: 3px;
+    }
+    .alert-msg {
+      font-size: 11px; color: var(--text-second); line-height: 1.4;
+    }
+    .alert-time {
+      font-size: 10px; color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+      margin-top: 4px;
+    }
+    .empty-state {
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+    .empty-icon { font-size: 32px; margin-bottom: 10px; opacity: 0.5; }
+
+    /* ══════════════════════════════════════
+       SEND LOG FORM
+       ══════════════════════════════════════ */
+    .send-panel { margin-bottom: 28px; }
+    .form-grid {
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+    @media (max-width: 900px) {
+      .form-grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.8px;
+      text-transform: uppercase; color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .form-input, .form-select {
+      width: 100%;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text-primary);
+      font-family: 'Inter', sans-serif;
+      font-size: 13px;
+      padding: 9px 12px;
+      outline: none;
+      transition: all 0.2s;
+    }
+    .form-input:focus, .form-select:focus {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 3px rgba(61,142,248,0.1);
+    }
+    .form-select option { background: var(--bg-card); }
+
+    .btn-send {
+      background: linear-gradient(135deg, #3d8ef8, #1d6edf);
+      color: white;
+      border: none; border-radius: 8px;
+      font-family: 'Inter', sans-serif;
+      font-size: 13px; font-weight: 600;
+      padding: 9px 24px;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+      box-shadow: 0 2px 8px rgba(61,142,248,0.3);
+    }
+    .btn-send:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 16px rgba(61,142,248,0.45);
+    }
+    .btn-send:active { transform: translateY(0); }
+
+    .btn-spam {
+      background: linear-gradient(135deg, #ef4444, #b91c1c);
+      color: white;
+      border: none; border-radius: 8px;
+      font-family: 'Inter', sans-serif;
+      font-size: 12px; font-weight: 600;
+      padding: 9px 16px;
+      cursor: pointer;
+      transition: all 0.2s;
+      box-shadow: 0 2px 8px rgba(239,68,68,0.3);
+    }
+    .btn-spam:hover {
+      box-shadow: 0 4px 16px rgba(239,68,68,0.45);
+      transform: translateY(-1px);
+    }
+
+    /* ══════════════════════════════════════
+       FOOTER
+       ══════════════════════════════════════ */
+    footer {
+      text-align: center;
+      padding: 24px 32px;
+      font-size: 11px; color: var(--text-muted);
+      border-top: 1px solid var(--border);
+    }
+    .footer-logo { color: var(--accent-teal); font-weight: 700; }
+    .refresh-info { font-family: 'JetBrains Mono', monospace; }
+
+    /* ══════════════════════════════════════
+       TOAST NOTIFICATION
+       ══════════════════════════════════════ */
+    #toast {
+      position: fixed; bottom: 28px; right: 28px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      padding: 14px 20px;
+      font-size: 13px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+      transform: translateY(80px); opacity: 0;
+      transition: all 0.3s ease;
+      z-index: 999;
+      max-width: 320px;
+    }
+    #toast.show { transform: translateY(0); opacity: 1; }
+    #toast.success { border-color: rgba(16,185,129,0.5); }
+    #toast.error   { border-color: rgba(239,68,68,0.5); }
+
+    /* Loading shimmer */
+    .shimmer {
+      background: linear-gradient(90deg, var(--bg-card) 25%, var(--bg-card-hover) 50%, var(--bg-card) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+    }
+    @keyframes shimmer {
+      0%   { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ══ HEADER ══ -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">👁️</div>
+      <div class="logo-text">Log<span>Watch</span></div>
+    </div>
+    <div class="header-right">
+      <div class="live-badge">
+        <div class="live-dot"></div>
+        LIVE
+      </div>
+      <div class="clock" id="clock">00:00:00</div>
+    </div>
+  </header>
+
+  <!-- ══ ALERT BANNER ══ -->
+  <div id="alert-banner">
+    <span class="alert-icon">🚨</span>
+    <span class="alert-text" id="alert-banner-text">High error rate detected!</span>
+    <button class="alert-dismiss" onclick="dismissAlert()">Dismiss</button>
+  </div>
+
+  <main>
+
+    <!-- ══ STATS CARDS ══ -->
+    <div class="section-title">System Overview</div>
+    <div class="stats-grid">
+      <div class="stat-card teal">
+        <div class="stat-label">Total Logs</div>
+        <div class="stat-value" id="stat-total">—</div>
+        <div class="stat-sub" id="stat-services">— services active</div>
+        <div class="stat-icon">📊</div>
+      </div>
+      <div class="stat-card error">
+        <div class="stat-label">Errors</div>
+        <div class="stat-value" id="stat-errors">—</div>
+        <div class="stat-sub" id="stat-error-rate">—% error rate</div>
+        <div class="stat-icon">🔴</div>
+      </div>
+      <div class="stat-card warn">
+        <div class="stat-label">Warnings</div>
+        <div class="stat-value" id="stat-warns">—</div>
+        <div class="stat-sub">Needs attention</div>
+        <div class="stat-icon">⚠️</div>
+      </div>
+      <div class="stat-card info">
+        <div class="stat-label">Info Logs</div>
+        <div class="stat-value" id="stat-info">—</div>
+        <div class="stat-sub">Normal operations</div>
+        <div class="stat-icon">ℹ️</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-label">Alerts Fired</div>
+        <div class="stat-value" id="stat-alerts">—</div>
+        <div class="stat-sub" id="stat-alert-sub">All-time</div>
+        <div class="stat-icon">🔔</div>
+      </div>
+    </div>
+
+    <!-- ══ SEND LOG FORM ══ -->
+    <div class="section-title">Send a Log</div>
+    <div class="panel send-panel">
+      <div class="panel-header">
+        <span class="panel-title">💬 Ingest Log Entry</span>
+        <span class="panel-badge badge-blue">POST /api/logs</span>
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Service Name</label>
+          <input id="f-service" class="form-input" type="text" placeholder="auth-service" value="auth-service"/>
+        </div>
+        <div class="form-group">
+          <label>Level</label>
+          <select id="f-level" class="form-select">
+            <option value="INFO">INFO</option>
+            <option value="DEBUG">DEBUG</option>
+            <option value="WARN">WARN</option>
+            <option value="ERROR">ERROR</option>
+          </select>
+        </div>
+        <div class="form-group" style="grid-column: span 1;">
+          <label>Message</label>
+          <input id="f-message" class="form-input" type="text" placeholder="Log message here..."/>
+        </div>
+        <div class="form-group">
+          <label>Host</label>
+          <input id="f-host" class="form-input" type="text" placeholder="server-01" value="server-01"/>
+        </div>
+        <div class="form-group">
+          <label>&nbsp;</label>
+          <div style="display:flex; gap:8px;">
+            <button class="btn-send" id="btn-send" onclick="sendLog()">▶ Send</button>
+            <button class="btn-spam" onclick="spamErrors()" title="Send 6 ERROR logs to trigger an alert">🔥 Trigger Alert</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ TWO-COL MAIN ══ -->
+    <div class="two-col">
+
+      <!-- LOG STREAM TABLE -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">📋 Log Stream</span>
+          <span class="panel-badge badge-blue" id="log-count-badge">0 entries</span>
+        </div>
+        <div class="log-controls">
+          <select id="filter-level" class="filter-select" onchange="applyFilter()">
+            <option value="">All Levels</option>
+            <option value="ERROR">ERROR</option>
+            <option value="WARN">WARN</option>
+            <option value="INFO">INFO</option>
+            <option value="DEBUG">DEBUG</option>
+          </select>
+          <input id="filter-service" class="filter-input" type="text"
+                 placeholder="Filter by service..." oninput="applyFilter()"/>
+        </div>
+        <div class="log-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Level</th>
+                <th>Service</th>
+                <th>Message</th>
+                <th>Host</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody id="log-tbody">
+              <tr><td colspan="5" class="empty-state">
+                <div class="empty-icon">📭</div>Loading logs...
+              </td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SERVICE HEALTH PANEL -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">🏥 Service Health</span>
+          <span class="panel-badge badge-green" id="healthy-count">— healthy</span>
+        </div>
+        <div class="service-list" id="service-list">
+          <div class="empty-state">
+            <div class="empty-icon">📡</div>
+            Loading services...
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ ALERTS PANEL ══ -->
+    <div class="section-title">Alert History</div>
+    <div class="panel" style="margin-bottom: 32px;">
+      <div class="panel-header">
+        <span class="panel-title">🔔 Recent Alerts</span>
+        <span class="panel-badge badge-red" id="alert-count-badge">0 alerts</span>
+      </div>
+      <div class="alert-list" id="alert-list">
+        <div class="empty-state">
+          <div class="empty-icon">✅</div>
+          No alerts — system is healthy!
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer>
+    <span class="footer-logo">LogWatch</span> — Real-time Log Monitoring & Alert System &nbsp;|&nbsp;
+    <span class="refresh-info">Auto-refresh: 5s</span>
+  </footer>
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<script>
+  const API = '';  // same origin
+
+  // ── Clock ──
+  function updateClock() {
+    const now = new Date();
+    document.getElementById('clock').textContent =
+      now.toLocaleTimeString('en-US', { hour12: false });
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  // ── Toast ──
+  function showToast(msg, type = 'success') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = `show ${type}`;
+    setTimeout(() => t.className = '', 3000);
+  }
+
+  // ── Alert Banner ──
+  let alertBannerShown = false;
+  function showAlertBanner(msg) {
+    const banner = document.getElementById('alert-banner');
+    document.getElementById('alert-banner-text').textContent = msg;
+    banner.classList.add('visible');
+    alertBannerShown = true;
+  }
+  function dismissAlert() {
+    document.getElementById('alert-banner').classList.remove('visible');
+  }
+
+  // ── Filters ──
+  let currentFilter = { level: '', service: '' };
+  function applyFilter() {
+    currentFilter.level   = document.getElementById('filter-level').value;
+    currentFilter.service = document.getElementById('filter-service').value.trim();
+    fetchLogs();
+  }
+
+  // ── Fetch Dashboard Stats ──
+  async function fetchDashboard() {
+    try {
+      const res  = await fetch(`${API}/api/dashboard`);
+      if (!res.ok) return;
+      const data = await res.json();
+
+      document.getElementById('stat-total').textContent  = data.totalLogs ?? 0;
+      document.getElementById('stat-errors').textContent = data.errorCount ?? 0;
+      document.getElementById('stat-warns').textContent  = data.warnCount  ?? 0;
+      document.getElementById('stat-info').textContent   = data.infoCount  ?? 0;
+      document.getElementById('stat-error-rate').textContent = `${data.errorRate ?? 0}% error rate`;
+      document.getElementById('stat-services').textContent   = `${data.totalServices ?? 0} service(s) active`;
+
+      // Alert count
+      const alertCount = data.recentAlerts ? data.recentAlerts.length : 0;
+      document.getElementById('stat-alerts').textContent = alertCount;
+
+      // Service health
+      renderServiceHealth(data.serviceHealth || []);
+
+      // Alert banner: show if errorRate > threshold (30%)
+      if (data.errorRate > 30 && !alertBannerShown) {
+        showAlertBanner(`⚠️ System error rate is at ${data.errorRate}%! Multiple services may be affected.`);
+      }
+
+      // Alert panel
+      renderAlerts(data.recentAlerts || []);
+    } catch (e) {
+      console.error('Dashboard fetch error:', e);
+    }
+  }
+
+  // ── Fetch Logs ──
+  async function fetchLogs() {
+    try {
+      let url = `${API}/api/logs?size=100`;
+      if (currentFilter.level)   url += `&level=${currentFilter.level}`;
+      if (currentFilter.service) url += `&service=${encodeURIComponent(currentFilter.service)}`;
+
+      const res  = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      const logs = data.content || [];
+
+      document.getElementById('log-count-badge').textContent = `${data.totalElements || logs.length} entries`;
+      renderLogs(logs);
+    } catch (e) {
+      console.error('Logs fetch error:', e);
+    }
+  }
+
+  // ── Render Log Table ──
+  function renderLogs(logs) {
+    const tbody = document.getElementById('log-tbody');
+    if (logs.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-state">
+        <div class="empty-icon">📭</div>No logs found</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = logs.map(log => {
+      const ts = log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : '—';
+      return `<tr class="row-${log.level}">
+        <td><span class="level-badge level-${log.level}">${log.level}</span></td>
+        <td class="td-mono">${esc(log.serviceName)}</td>
+        <td class="td-message"><span title="${esc(log.message)}">${esc(log.message)}</span></td>
+        <td class="td-mono">${esc(log.host || '—')}</td>
+        <td class="td-mono">${ts}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  // ── Render Service Health ──
+  function renderServiceHealth(services) {
+    const el = document.getElementById('service-list');
+    if (services.length === 0) {
+      el.innerHTML = `<div class="empty-state"><div class="empty-icon">📡</div>No services yet</div>`;
+      return;
+    }
+    const healthyCount = services.filter(s => s.status === 'HEALTHY').length;
+    document.getElementById('healthy-count').textContent = `${healthyCount}/${services.length} healthy`;
+
+    el.innerHTML = services.map(svc => {
+      const barW = Math.min(100, svc.errorRate);
+      const barColor = svc.status === 'CRITICAL' ? '#ef4444' :
+                       svc.status === 'DEGRADED'  ? '#f59e0b' : '#10b981';
+      return `<div class="service-item">
+        <div class="service-row">
+          <div class="service-name">${esc(svc.serviceName)}</div>
+          <span class="status-pill status-${svc.status}">${svc.status}</span>
+        </div>
+        <div class="progress-bar-wrap">
+          <div class="progress-bar" style="width:${barW}%;--bar-color:${barColor}"></div>
+        </div>
+        <div class="service-stats">
+          <span>${svc.totalLogs} logs</span>
+          <span>${svc.errorCount} errors · ${svc.errorRate}% rate</span>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // ── Render Alerts ──
+  function renderAlerts(alerts) {
+    const el = document.getElementById('alert-list');
+    document.getElementById('alert-count-badge').textContent = `${alerts.length} alert(s)`;
+
+    if (alerts.length === 0) {
+      el.innerHTML = `<div class="empty-state"><div class="empty-icon">✅</div>No alerts — system is healthy!</div>`;
+      return;
+    }
+
+    // Show alert banner if there are recent alerts (last 2 min)
+    const latest = alerts[0];
+    if (latest && !alertBannerShown) {
+      const ago = (Date.now() - new Date(latest.triggeredAt).getTime()) / 1000;
+      if (ago < 120) {
+        showAlertBanner(latest.message);
+      }
+    }
+
+    el.innerHTML = alerts.map(a => {
+      const ts = a.triggeredAt ? new Date(a.triggeredAt).toLocaleString() : '—';
+      return `<div class="alert-item">
+        <div class="alert-service">🚨 ${esc(a.serviceName)}</div>
+        <div class="alert-msg">${esc(a.message)}</div>
+        <div class="alert-time">${ts} — ${a.errorCount} errors (threshold: ${a.threshold})</div>
+      </div>`;
+    }).join('');
+  }
+
+  // ── Send Log ──
+  async function sendLog() {
+    const btn     = document.getElementById('btn-send');
+    const service = document.getElementById('f-service').value.trim();
+    const level   = document.getElementById('f-level').value;
+    const message = document.getElementById('f-message').value.trim();
+    const host    = document.getElementById('f-host').value.trim();
+
+    if (!service || !message) {
+      showToast('⚠️ Service name and message are required.', 'error'); return;
+    }
+    btn.textContent = '⏳ Sending...'; btn.disabled = true;
+    try {
+      const res = await fetch(`${API}/api/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ serviceName: service, level, message, host })
+      });
+      if (res.ok) {
+        showToast(`✅ [${level}] log sent for ${service}`);
+        document.getElementById('f-message').value = '';
+        alertBannerShown = false;
+        refreshAll();
+      } else {
+        const err = await res.json();
+        showToast(`❌ Error: ${err.message || res.status}`, 'error');
+      }
+    } catch (e) {
+      showToast('❌ Cannot connect to backend. Is Spring Boot running?', 'error');
+    }
+    btn.textContent = '▶ Send'; btn.disabled = false;
+  }
+
+  // ── Spam ERRORs to trigger alert ──
+  async function spamErrors() {
+    const service = document.getElementById('f-service').value.trim() || 'payment-service';
+    showToast('🔥 Sending 6 ERROR logs to trigger alert...', 'error');
+    const errors = [
+      'Database connection timeout',
+      'Null pointer exception in PaymentProcessor',
+      'Failed to process payment — gateway unreachable',
+      'Redis cache miss — fallback failed',
+      'Authentication token validation failed',
+      'Unhandled exception in checkout flow'
+    ];
+    for (let i = 0; i < 6; i++) {
+      await fetch(`${API}/api/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serviceName: service,
+          level: 'ERROR',
+          message: errors[i],
+          host: 'server-prod-01'
+        })
+      });
+    }
+    alertBannerShown = false;
+    refreshAll();
+    showToast('🚨 6 errors sent! Alert will fire on next scheduler run (≤30s).', 'error');
+  }
+
+  // ── Escape HTML ──
+  function esc(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ── Auto-refresh ──
+  function refreshAll() {
+    fetchDashboard();
+    fetchLogs();
+  }
+
+  setInterval(() => {
+    alertBannerShown = false;  // re-check on every cycle
+    refreshAll();
+  }, 5000);
+
+  // Initial load
+  refreshAll();
+</script>
+</body>
+</html>
