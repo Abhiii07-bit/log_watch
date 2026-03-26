@@ -9,7 +9,6 @@
 cd logwatch
 docker-compose up --build
 ```
-Open → **http://localhost:8080**
 
 ---
 
@@ -30,7 +29,6 @@ spring.datasource.password=your_password
 cd logwatch
 mvn spring-boot:run
 ```
-Open → **http://localhost:8080**
 
 ---
 
